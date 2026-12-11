@@ -134,12 +134,18 @@ Use three browsers or profiles (or private windows): teacher, student, parent.
 
 ## Milestone 4: avatar video
 
-The server side is done and covered by API tests (`tests/api/test_videos.py`). The frontend
-screens come next, so V1–V3 can't be run in the browser yet. Until then, try them in Swagger
-with `VIDEO_PROVIDER=fake`.
+Run with `VIDEO_PROVIDER=fake`: six sample avatars, and every video is a short sample clip,
+ready after `FAKE_VIDEO_DELAY_SECONDS`. Put `#failvideo` in the material's title to make its
+videos fail.
 
 | ID | Steps | Expected |
 |---|---|---|
+| V1 | Personalize a material with **Video** → **Pick a character** → search, pick one → **Continue** | Back on the course: "Making your videos… n%", then "Your videos are ready · Taught by {name}" |
+| V2 | Personalize with **Mixed** → **Upload a photo** → choose a JPEG/PNG, name, voice → **Use this photo** without ticking consent, then with it | Without consent: "Please confirm you have permission…" and nothing is uploaded. With it: the course says "Taught by {name}"; the avatar is listed under "Your avatars" in the library and can be deleted |
+| V3 | Open a lesson of a ready video course; then repeat with a material titled with `#failvideo` | The video plays above the lesson text. For the failing one: the course banner says the videos couldn't be made, the lesson shows why, and **Try again** queues it again |
+| V4 | Personalize with **Video** → **Skip for now** | The course works as text; the course page and each lesson offer **Choose avatar** |
+
+---|---|---|
 | V1 | Personalize a material with **Video**, then pick a library avatar | `GET /heygen/video/{ucId}/status` goes `processing` → `completed` within ~5 s per lesson |
 | V2 | Upload a photo avatar, first without ticking consent, then with it | Without consent: "You must confirm consent". With it: the avatar appears under "Your avatars" |
 | V3 | Open a lesson of the video course | The video plays; a lesson with `#failvideo` shows a failed state with a retry |
@@ -161,3 +167,8 @@ Add one row per scenario per round. Result: Pass, Fail, or Partial (explain in n
 | 2026-12-10 | Playwright | server `feat/teacher-parent`, frontend `feat/teacher-parent` | Frontend (automated) | S1–S6 | Pass | Rerun after the Milestone 3 changes |
 | 2026-12-10 | Playwright | same | Frontend (automated) | T1–T4 | Pass | Two browser sessions; checks the teacher never sees the student's preferences or notes |
 | 2026-12-10 | Playwright | same | Frontend (automated) | P1–P4 | Pass | Child mode survives a refresh; the parent's own library stays separate |
+| 2026-12-11 | Playwright | server `feat/avatar-video`, frontend `feat/avatar-video` | Frontend (automated) | S1–S6, T1–T4, P1–P4 | Pass | Rerun after the Milestone 4 changes (S4 now goes through the avatar step) |
+| 2026-12-11 | Playwright | same | Frontend (automated) | V1 | Pass | Search filters the library; progress banner reaches "ready" |
+| 2026-12-11 | Playwright | same | Frontend (automated) | V2 | Pass | Consent enforced in the page and on the server (API test); delete from "Your avatars" |
+| 2026-12-11 | Playwright | same | Frontend (automated) | V3 | Pass | The sample clip loads from the server (`readyState > 0`); failed state and retry |
+| 2026-12-11 | Playwright | same | Frontend (automated) | V4 | Pass | Covered by S4 (Video and Mixed skip the avatar step) |
