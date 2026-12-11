@@ -58,3 +58,14 @@ class Curriculum(Document):
             ),
             IndexModel([("assigned_to.learner_id", ASCENDING)], name="assigned_learner"),
         ]
+
+
+async def list_without_text(query: dict, *, limit: int | None = None) -> list[Curriculum]:
+    """Newest-first list of curricula without the (large) extracted text: only its first
+    character is loaded, so `has_text` is still right."""
+    pipeline: list[dict] = [{"$match": query}, {"$sort": {"created_at": -1}}]
+    if limit:
+        pipeline.append({"$limit": limit})
+    pipeline.append({"$set": {"extracted_text": {"$substrCP": ["$extracted_text", 0, 1]}}})
+    cursor = await Curriculum.get_pymongo_collection().aggregate(pipeline)
+    return [Curriculum.model_validate(raw) async for raw in cursor]

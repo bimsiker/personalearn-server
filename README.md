@@ -75,7 +75,7 @@ With `EMAIL_BACKEND=console`, emails such as verification codes and reset links 
    `curriculum` endpoints. Access tokens last 15 minutes; log in again or use
    `/auth/refresh` when it expires.
 
-## Endpoints so far
+## Endpoints
 
 | Method | Path                                                 | Purpose                                                                                                                                                                                                                                                                            |
 | ------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,11 +89,11 @@ With `EMAIL_BACKEND=console`, emails such as verification codes and reset links 
 | POST   | `/auth/logout`                                     | Revoke a refresh token                                                                                                                                                                                                                                                             |
 | POST   | `/auth/forgot-password`                            | Email a reset link (same answer whether or not the account exists)                                                                                                                                                                                                                 |
 | POST   | `/auth/reset-password`                             | Set a new password with the link's token                                                                                                                                                                                                                                           |
-| POST   | `/curriculum/create`                               | Upload a PDF, Word `.docx` or `.doc` (multipart: `title`, `description`, `file`; max 25 MB)                                                                                                                                                                              |
-| GET    | `/curriculum`                                      | Your uploads, newest first                                                                                                                                                                                                                                                         |
-| GET    | `/curriculum/{id}`                                 | One upload (404 if it isn't yours)                                                                                                                                                                                                                                                 |
+| POST   | `/curriculum/create`                               | Upload a PDF, Word `.docx` or `.doc` (multipart: `title`, `description`, `file`; max 25 MB). Teachers may add `assignedTo` (student ids in their class); parents may add `childId`                                                                                                                                                                              |
+| GET    | `/curriculum`                                      | Your library, newest first: your uploads plus material assigned to you (`assignedByTeacherName`, `isOwner: false`)                                                                                                                                                                                                                                                         |
+| GET    | `/curriculum/{id}`                                 | One material from your library (404 otherwise)                                                                                                                                                                                                                                                 |
 | GET    | `/curriculum/{id}/file`                            | Short-lived link to the original file (5 minutes). PDFs open in the browser; Word files download. `/curriculum/{id}/pdf` is an alias                                                                                                                                             |
-| DELETE | `/curriculum/{id}`                                 | Delete an upload and its file                                                                                                                                                                                                                                                      |
+| DELETE | `/curriculum/{id}`                                 | Delete an upload, its file and every course built from it (403 `NOT_OWNER` for material shared with you)                                                                                                                                                                                                                                                      |
 | GET    | `/files/download?token=…`                         | Serves the file from that link (no login header needed)                                                                                                                                                                                                                            |
 | POST   | `/curriculum/{id}/enroll`                          | Personalize: `learningStyle`, `learningPace`, `mediaPreference` (+ optional `avatarId`, `voiceId`, `additionalPreferences`). Returns **202** with `generationStatus: "queued"`; the course is built in the background. Enrolling again after a failure retries |
 | GET    | `/curriculum/{id}/user-curriculum`                 | Your personalized course. Poll every 2-3 s until `generationStatus` is `ready` or `failed` (then `generationError` says why)                                                                                                                                               |
@@ -102,6 +102,27 @@ With `EMAIL_BACKEND=console`, emails such as verification codes and reset links 
 | POST   | `/curriculum/{ucId}/explain`                       | Ask the tutor about your answer (answer the question first, or 409 `ANSWER_FIRST`). Hints only until the answer is revealed                                                                                                                                                      |
 | POST   | `/user-curricula/{ucId}/lessons/{m}/{l}/complete`  | Mark a lesson done (safe to repeat). Returns progress and the `next` lesson                                                                                                                                                                                                      |
 | GET    | `/progress/{ucId}`                                 | Progress summary: % done, lessons completed, average quiz score, where to resume                                                                                                                                                                                                   |
+
+**Milestone 3: teachers and parents**
+
+| Method | Path | What it does |
+|---|---|---|
+| GET    | `/classes/lookup?code=`                    | Students: whose class a code belongs to (teacher's name only) |
+| POST   | `/users/join-class`                        | Students: join with `classCode` (409 `ALREADY_JOINED`) |
+| GET    | `/users/classes`                           | Students: classes you've joined |
+| DELETE | `/users/classes/{teacherId}`               | Students: leave a class |
+| GET    | `/curriculum/teacher/students`             | Teachers: roster with `totalAssigned` / `completedCount` |
+| GET    | `/curriculum/teacher/students/{studentId}` | Teachers: one student's progress on your material. Never their preferences or own uploads |
+| DELETE | `/curriculum/teacher/students/{studentId}` | Teachers: remove a student (your material is unassigned from them) |
+| POST   | `/curriculum/{id}/assign`                  | Teachers: share your material with `studentIds` in your class (safe to repeat) |
+| GET/POST | `/parent/children`                       | Parents: list / add child profiles (`name`, `avatarColor`; no email or password; max 10) |
+| GET/PATCH/DELETE | `/parent/children/{id}`          | Parents: one child; deleting removes their courses and quiz history (your uploads stay) |
+| GET    | `/parent/children/{id}/curricula`          | Parents: the material you set for a child, with their progress |
+
+**Child mode.** Parents add `?childId=` to `GET /curriculum`, `GET /curriculum/{id}`,
+`/file`, `/enroll` and `/user-curriculum` to act for one of their children (403 for anyone
+else's child or for non-parents). Course-id routes (lessons, quizzes, progress) need no
+flag: the course belongs to the parent's account.
 
 Every error response has the shape `{"code": "...", "message": "..."}`.
 

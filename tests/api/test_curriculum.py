@@ -57,6 +57,8 @@ async def test_scanned_pdf_is_accepted_but_flagged(api):
     res = await api.upload(token, make_pdf([""]))
     assert res.status_code == 201
     assert res.json()["hasText"] is False
+    listed = (await api.client.get("/curriculum", headers=bearer(token))).json()
+    assert listed[0]["hasText"] is False
 
 
 @pytest.mark.parametrize("role", ["student", "parent", "teacher"])
@@ -154,6 +156,8 @@ async def test_list_shows_only_my_uploads_newest_first(api):
     assert res.status_code == 200
     assert [c["title"] for c in res.json()] == ["Second", "First"]
     assert all("extractedText" not in c for c in res.json())
+    # The list never loads the text, but still knows whether there is any.
+    assert all(c["hasText"] is True for c in res.json())
 
 
 async def test_list_empty_and_limit(api):

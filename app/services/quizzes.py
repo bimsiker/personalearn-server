@@ -20,6 +20,7 @@ from app.models.user import User
 from app.models.user_curriculum import (
     CourseModule,
     GenerationStatus,
+    Learner,
     MicroLesson,
     Quiz,
     UserCurriculum,
@@ -253,5 +254,12 @@ def _tutor_unavailable() -> AppError:
 async def delete_attempts_for_curriculum(curriculum_id) -> int:
     result = await QuizAttempt.get_pymongo_collection().delete_many(
         {"curriculum_id": curriculum_id}
+    )
+    return result.deleted_count
+
+
+async def delete_attempts_for_learner(learner: Learner) -> int:
+    result = await QuizAttempt.get_pymongo_collection().delete_many(
+        {"learner.type": learner.type, "learner.id": learner.id}
     )
     return result.deleted_count

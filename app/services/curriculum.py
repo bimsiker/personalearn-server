@@ -12,7 +12,13 @@ from fastapi import UploadFile
 from app.core.clock import utcnow
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.models.curriculum import Curriculum, CurriculumMetadata, StoredFile
+from app.models.curriculum import (
+    Assignment,
+    Curriculum,
+    CurriculumMetadata,
+    StoredFile,
+    list_without_text,
+)
 from app.models.user import User
 from app.services import learning, quizzes
 from app.services.documents import (
@@ -22,12 +28,12 @@ from app.services.documents import (
     extract_document,
     extract_metadata,
 )
+from app.services.learners import LearnerContext
 from app.services.storage import FileStorage
 
 logger = logging.getLogger(__name__)
 
 _CHUNK = 1024 * 1024
-LIST_PROJECTION = {"extracted_text": 0}  # list views never load the (large) text
 
 
 def _not_found() -> AppError:
@@ -66,7 +72,10 @@ async def create_curriculum(
     upload: UploadFile,
     settings: Settings,
     storage: FileStorage,
+    assigned_to: list[Assignment] | None = None,
 ) -> Curriculum:
+    """Store an upload. `assigned_to` (already validated by the caller) shares it with a
+    teacher's students or a parent's child."""
     data = await _read_limited(upload, settings.max_upload_bytes)
     if not data:
         raise AppError(422, "EMPTY_FILE", "That file is empty.")
@@ -99,6 +108,8 @@ async def create_curriculum(
         page_count=extracted.page_count,
         metadata=CurriculumMetadata(**extract_metadata(extracted.text)),
         created_by=owner.id,
+        assigned_to=assigned_to or [],
+        assigned_by=owner.id if assigned_to else None,
     )
     try:
         await doc.insert()
@@ -121,27 +132,63 @@ async def create_curriculum(
     return doc
 
 
-async def list_curricula(owner: User, *, limit: int) -> list[Curriculum]:
-    # Milestone 3 adds material assigned to this user by a teacher/parent.
-    cursor = (
-        Curriculum.get_pymongo_collection()
-        .find({"created_by": owner.id}, LIST_PROJECTION)
-        .sort("created_at", -1)
-        .limit(limit)
-    )
-    return [Curriculum.model_validate(raw) async for raw in cursor]
+def _assigned_to(ctx: LearnerContext) -> dict:
+    learner = ctx.learner
+    return {"assigned_to": {"$elemMatch": {"learner_type": learner.type, "learner_id": learner.id}}}
 
 
-async def get_owned_curriculum(curriculum_id: str, owner: User) -> Curriculum:
-    """404 for bad ids, missing docs, and other people's material alike (no existence leak)."""
+def _library_query(ctx: LearnerContext) -> dict:
+    """What a learner can see: in child mode, the parent's material assigned to that child;
+    otherwise their own uploads plus material assigned to them (e.g. by a teacher)."""
+    if ctx.is_child:
+        return {"created_by": ctx.user.id, **_assigned_to(ctx)}
+    return {"$or": [{"created_by": ctx.user.id}, _assigned_to(ctx)]}
+
+
+async def list_curricula(ctx: LearnerContext, *, limit: int) -> list[Curriculum]:
+    return await list_without_text(_library_query(ctx), limit=limit)
+
+
+def _parse_id(curriculum_id: str) -> PydanticObjectId:
     try:
-        oid = PydanticObjectId(curriculum_id)
+        return PydanticObjectId(curriculum_id)
     except Exception as exc:
         raise _not_found() from exc
-    doc = await Curriculum.find_one({"_id": oid, "created_by": owner.id})
+
+
+async def get_accessible_curriculum(curriculum_id: str, ctx: LearnerContext) -> Curriculum:
+    """Material this learner may read and personalize. 404 otherwise (no existence leak)."""
+    doc = await Curriculum.find_one({"_id": _parse_id(curriculum_id), **_library_query(ctx)})
     if doc is None:
         raise _not_found()
     return doc
+
+
+async def get_owned_curriculum(curriculum_id: str, owner: User) -> Curriculum:
+    """Material this user uploaded (needed to delete or assign it). Material that is only
+    assigned to them is a 403; anything else is a 404."""
+    oid = _parse_id(curriculum_id)
+    doc = await Curriculum.find_one({"_id": oid, "created_by": owner.id})
+    if doc is None:
+        if await Curriculum.find_one(
+            {"_id": oid, **_assigned_to(LearnerContext(user=owner))}
+        ).count():
+            raise AppError(
+                403,
+                "NOT_OWNER",
+                "This material was shared with you, so only its owner can change it.",
+            )
+        raise _not_found()
+    return doc
+
+
+async def teacher_names(docs: list[Curriculum], viewer: User) -> dict[PydanticObjectId, str]:
+    """Names of whoever assigned material that the viewer didn't upload themselves."""
+    ids = {d.created_by for d in docs if d.created_by != viewer.id}
+    if not ids:
+        return {}
+    users = await User.find({"_id": {"$in": list(ids)}}).to_list()
+    return {u.id: u.name for u in users}
 
 
 async def delete_curriculum(doc: Curriculum, owner: User, storage: FileStorage) -> None:

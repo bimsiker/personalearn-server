@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
-from app.api.routes import auth, curriculum, files, health, users
+from app.api.routes import auth, classes, curriculum, files, health, parent, users
 from app.api.routes import learning as learning_routes
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
@@ -83,6 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(users.router)
     app.include_router(auth.router)
+    app.include_router(classes.router)
+    app.include_router(parent.router)
     app.include_router(curriculum.router)
     app.include_router(learning_routes.router)
     app.include_router(files.router)

@@ -2,6 +2,8 @@
 
 from beanie import Document
 
+from app.models.child import Child
+from app.models.class_link import ClassLink
 from app.models.curriculum import Curriculum
 from app.models.quiz_attempt import QuizAttempt
 from app.models.refresh_session import RefreshSession
@@ -14,10 +16,14 @@ DOCUMENT_MODELS: list[type[Document]] = [
     Curriculum,
     UserCurriculum,
     QuizAttempt,
+    Child,
+    ClassLink,
 ]
 
 __all__ = [
     "DOCUMENT_MODELS",
+    "Child",
+    "ClassLink",
     "Curriculum",
     "QuizAttempt",
     "RefreshSession",

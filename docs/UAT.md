@@ -107,21 +107,38 @@ Useful test data: `postman/fixtures/sample-syllabus.pdf` (valid), any `.txt`/`.p
 
 ---
 
-## Later milestones (filled in when they start)
+## Milestone 3: teachers and parents
 
-| ID | Scenario | Milestone |
+Use three browsers or profiles (or private windows): teacher, student, parent.
+
+### T1–T4: Teacher class
+
+| # | Step | Expected |
 |---|---|---|
-| T1 | Teacher sees their invite (class) code | 3 |
-| T2 | Student joins a class with the code | 3 |
-| T3 | Teacher assigns material to a student | 3 |
-| T4 | Teacher dashboard shows progress, never the student's private preferences | 3 |
-| P1 | Parent adds a child profile | 3 |
-| P2 | Parent uploads material for the child | 3 |
-| P3 | Parent uses "Learn as {child}" | 3 |
-| P4 | Parent sees the child's progress | 3 |
-| V1 | Choose a library avatar | 4 |
-| V2 | Upload a custom avatar (consent required) | 4 |
-| V3 | A video lesson generates and plays | 4 |
+| T1 | Sign up as a **Teacher**, open **Invite Students** | An 8-character class code |
+| T2 | As a student: **Join a Class**, type the code (any case, spaces are fine) → **Find Class** → **Join** | "This is {teacher}'s class", then "You're in!". A wrong code says it doesn't match |
+| T3 | Teacher: **Upload Material** → title → **Continue** → the student is ticked → **Assign & Create Curriculum** | Back on the dashboard: "0 of 1 assigned completed". The student's Uploads shows it with "Assigned by {teacher}" and no delete button |
+| T4 | Student personalizes it (add a private note) and completes a lesson. Teacher opens the student | Shows the material, "In progress" and a %. Never the student's style, pace, notes, or their own uploads |
+| T5 | Teacher: **Remove from class** | Student disappears from the roster; the material leaves the student's Uploads |
+| T6 | Compass: `class_links`, `curricula.assigned_to` | One link per teacher/student; the student's id in `assigned_to` |
+
+### P1–P4: Parent and child
+
+| # | Step | Expected |
+|---|---|---|
+| P1 | Sign up as a **Parent** → **Add Child** (name + colour) | Child's page opens; no email or password asked |
+| P2 | **Upload Material** on the child's page | Listed on the child's page as "Not personalized yet" |
+| P3 | **Learn as {child}** → open the material → personalize → read a lesson → **Mark complete** | Banner "Learning as {child}" on every page (also after a refresh); the Uploads title is "{child}'s lessons" |
+| P4 | **Back to parent view** | The child's page shows a % complete; the dashboard card shows "0 of 1 completed" (until the course is finished) |
+| P5 | Delete the child's profile | Their courses and quiz history are gone (Compass: `user_curricula`, `quiz_attempts`); your upload stays |
+
+## Milestone 4: avatar video (filled in when it starts)
+
+| ID | Scenario |
+|---|---|
+| V1 | Choose a library avatar |
+| V2 | Upload a custom avatar (consent required) |
+| V3 | A video lesson generates and plays |
 
 ---
 
@@ -137,3 +154,6 @@ Add one row per scenario per round. Result: Pass, Fail, or Partial (explain in n
 | 2026-12-10 | Playwright | same | Frontend (automated) | S4 | Pass | All 4 media preferences, plus a forced failure (`#fail`) |
 | 2026-12-10 | Playwright | same | Frontend (automated) | S5 | Pass | Wrong answer → tutor hint → correct; lesson completed; progress > 0 % |
 | 2026-12-10 | Playwright | same | Frontend (automated) | S6 | Pass | Refresh on detail, overview and lesson pages; delete with confirm |
+| 2026-12-10 | Playwright | server `feat/teacher-parent`, frontend `feat/teacher-parent` | Frontend (automated) | S1–S6 | Pass | Rerun after the Milestone 3 changes |
+| 2026-12-10 | Playwright | same | Frontend (automated) | T1–T4 | Pass | Two browser sessions; checks the teacher never sees the student's preferences or notes |
+| 2026-12-10 | Playwright | same | Frontend (automated) | P1–P4 | Pass | Child mode survives a refresh; the parent's own library stays separate |

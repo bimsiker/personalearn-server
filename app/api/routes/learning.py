@@ -1,7 +1,13 @@
 from fastapi import APIRouter, Depends, Path, status
 
 from app.core.config import Settings
-from app.core.deps import get_ai_provider, get_current_user, get_jobs, get_settings_dep
+from app.core.deps import (
+    get_ai_provider,
+    get_current_user,
+    get_jobs,
+    get_learner,
+    get_settings_dep,
+)
 from app.core.rate_limit import rate_limit
 from app.models.user import User
 from app.schemas.common import error_docs
@@ -24,6 +30,7 @@ from app.services import learning as service
 from app.services import progress, quizzes
 from app.services.ai import AIProvider
 from app.services.jobs import JobRunner
+from app.services.learners import LearnerContext
 
 router = APIRouter(tags=["learning"])
 
@@ -38,20 +45,20 @@ router = APIRouter(tags=["learning"])
         "GET /curriculum/{id}/user-curriculum every 2-3 seconds until it is `ready` or "
         "`failed`. If it failed, call this again to retry (with the same or new preferences)."
     ),
-    responses=error_docs(401, 404, 409, 422, 429),
+    responses=error_docs(401, 403, 404, 409, 422, 429),
     dependencies=[rate_limit("enroll", limit=10, window_seconds=3600)],
 )
 async def enroll(
     curriculum_id: str,
     body: PreferencesIn,
-    user: User = Depends(get_current_user),
+    ctx: LearnerContext = Depends(get_learner),
     settings: Settings = Depends(get_settings_dep),
     jobs: JobRunner = Depends(get_jobs),
     ai: AIProvider = Depends(get_ai_provider),
 ) -> UserCurriculumOut:
-    curriculum = await curriculum_service.get_owned_curriculum(curriculum_id, user)
+    curriculum = await curriculum_service.get_accessible_curriculum(curriculum_id, ctx)
     course = await service.enroll(
-        curriculum, user, body.to_model(), settings=settings, jobs=jobs, ai=ai
+        curriculum, ctx, body.to_model(), settings=settings, jobs=jobs, ai=ai
     )
     return UserCurriculumOut.from_doc(course)
 
@@ -63,9 +70,9 @@ async def enroll(
     responses=error_docs(401, 404),
 )
 async def get_user_curriculum(
-    curriculum_id: str, user: User = Depends(get_current_user)
+    curriculum_id: str, ctx: LearnerContext = Depends(get_learner)
 ) -> UserCurriculumOut:
-    return UserCurriculumOut.from_doc(await service.course_for_curriculum(curriculum_id, user))
+    return UserCurriculumOut.from_doc(await service.course_for_curriculum(curriculum_id, ctx))
 
 
 @router.get(

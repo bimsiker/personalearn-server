@@ -40,10 +40,20 @@ class CurriculumOut(CamelModel):
     page_count: int | None = Field(description="None when the document doesn't record pages")
     has_text: bool = Field(description="False for scanned/image-only files with no readable text")
     has_lesson: bool = Field(description="True once the user has personalized this material")
-    assigned_by_teacher_name: str | None = None
+    assigned_by_teacher_name: str | None = Field(
+        default=None, description="Set when someone else (e.g. your teacher) shared it with you"
+    )
+    is_owner: bool = Field(default=True, description="False for material shared with you")
 
     @classmethod
-    def from_doc(cls, doc: Curriculum, *, has_lesson: bool = False) -> "CurriculumOut":
+    def from_doc(
+        cls,
+        doc: Curriculum,
+        *,
+        has_lesson: bool = False,
+        assigned_by_name: str | None = None,
+        is_owner: bool = True,
+    ) -> "CurriculumOut":
         return cls(
             id=str(doc.id),
             title=doc.title,
@@ -59,6 +69,8 @@ class CurriculumOut(CamelModel):
             page_count=doc.page_count,
             has_text=bool(doc.extracted_text),
             has_lesson=has_lesson,
+            assigned_by_teacher_name=assigned_by_name,
+            is_owner=is_owner,
         )
 
 

@@ -3,13 +3,14 @@
 import logging
 
 from beanie import PydanticObjectId
-from fastapi import Depends, Request
+from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.security import TokenError, decode_token
 from app.models.user import Role, User
+from app.services import learners
 from app.services.ai import AIProvider
 from app.services.email import EmailSender
 from app.services.jobs import JobRunner
@@ -83,3 +84,14 @@ def require_role(*roles: Role):
         return user
 
     return _check
+
+
+async def get_learner(
+    child_id: str | None = Query(
+        default=None,
+        alias="childId",
+        description="Parents only: act for one of your child profiles (child mode).",
+    ),
+    user: User = Depends(get_current_user),
+) -> learners.LearnerContext:
+    return await learners.resolve(user, child_id)

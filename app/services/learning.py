@@ -32,6 +32,7 @@ from app.services.ai import AIProvider
 from app.services.ai.agents import GenerationError, generate_lessons, generate_outline
 from app.services.ai.schemas import LessonsRequest, Limits, OutlineRequest
 from app.services.jobs import JobRunner
+from app.services.learners import LearnerContext
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ def _fresh_state(prefs: Preferences) -> dict[str, Any]:
 
 async def enroll(
     curriculum: Curriculum,
-    user: User,
+    ctx: LearnerContext,
     prefs: Preferences,
     *,
     settings: Settings,
@@ -105,7 +106,8 @@ async def enroll(
             "from it. Try a text-based PDF or Word file instead of a scan.",
         )
 
-    learner = Learner(type="user", id=user.id)  # Milestone 3: child profiles
+    user = ctx.user
+    learner = ctx.learner
     already = AppError(409, "ALREADY_ENROLLED", "You've already personalized this material.")
     existing = await UserCurriculum.find_one(
         {"curriculum_id": curriculum.id, "learner.type": learner.type, "learner.id": learner.id}
@@ -134,12 +136,14 @@ async def enroll(
             await course.insert()
         except DuplicateKeyError as exc:  # a double-click raced us
             raise already from exc
-        await User.find_one({"_id": user.id}).update({"$inc": {"curricula_enrolled": 1}})
+        if not ctx.is_child:
+            await User.find_one({"_id": user.id}).update({"$inc": {"curricula_enrolled": 1}})
         logger.info(
-            "Enrolled course=%s curriculum=%s user=%s style=%s pace=%s media=%s",
+            "Enrolled course=%s curriculum=%s user=%s learner=%s style=%s pace=%s media=%s",
             course.id,
             curriculum.id,
             user.id,
+            learner.type,
             prefs.learning_style,
             prefs.learning_pace,
             prefs.media_preference,
@@ -302,13 +306,19 @@ async def recover_interrupted() -> int:
 # ============================================================ reading
 
 
-async def course_for_curriculum(curriculum_id: str, user: User) -> UserCurriculum:
+async def course_for_curriculum(curriculum_id: str, ctx: LearnerContext) -> UserCurriculum:
     try:
         oid = PydanticObjectId(curriculum_id)
     except Exception as exc:
         raise _not_found() from exc
+    learner = ctx.learner
     course = await UserCurriculum.find_one(
-        {"curriculum_id": oid, "learner.type": "user", "learner.id": user.id}
+        {
+            "curriculum_id": oid,
+            "learner.type": learner.type,
+            "learner.id": learner.id,
+            "owner_id": ctx.user.id,
+        }
     )
     if course is None:
         raise AppError(404, "NOT_ENROLLED", "You haven't personalized this material yet.")
@@ -363,11 +373,36 @@ def neighbours(
     return previous, following
 
 
-async def enrolled_curriculum_ids(user: User) -> set[PydanticObjectId]:
+async def enrolled_curriculum_ids(ctx: LearnerContext) -> set[PydanticObjectId]:
+    learner = ctx.learner
     ids = await _collection().distinct(
-        "curriculum_id", {"learner.type": "user", "learner.id": user.id}
+        "curriculum_id", {"learner.type": learner.type, "learner.id": learner.id}
     )
     return set(ids)
+
+
+async def courses_for_learner(
+    learner: Learner, curriculum_ids: list[PydanticObjectId]
+) -> dict[PydanticObjectId, UserCurriculum]:
+    """The learner's courses for these materials, keyed by curriculum id."""
+    if not curriculum_ids:
+        return {}
+    found = await UserCurriculum.find(
+        {
+            "curriculum_id": {"$in": curriculum_ids},
+            "learner.type": learner.type,
+            "learner.id": learner.id,
+        }
+    ).to_list()
+    return {c.curriculum_id: c for c in found}
+
+
+async def delete_for_learner(learner: Learner) -> int:
+    """Delete every course of a learner (used when a child profile is deleted)."""
+    result = await _collection().delete_many(
+        {"learner.type": learner.type, "learner.id": learner.id}
+    )
+    return result.deleted_count
 
 
 # ============================================================ cleanup
