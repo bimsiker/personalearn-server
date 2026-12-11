@@ -2,6 +2,7 @@
 
 from beanie import Document
 
+from app.models.avatar import CustomAvatar, WebhookEvent
 from app.models.child import Child
 from app.models.class_link import ClassLink
 from app.models.curriculum import Curriculum
@@ -18,12 +19,16 @@ DOCUMENT_MODELS: list[type[Document]] = [
     QuizAttempt,
     Child,
     ClassLink,
+    CustomAvatar,
+    WebhookEvent,
 ]
 
 __all__ = [
     "DOCUMENT_MODELS",
     "Child",
     "ClassLink",
+    "CustomAvatar",
+    "WebhookEvent",
     "Curriculum",
     "QuizAttempt",
     "RefreshSession",

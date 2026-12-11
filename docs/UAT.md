@@ -132,13 +132,17 @@ Use three browsers or profiles (or private windows): teacher, student, parent.
 | P4 | **Back to parent view** | The child's page shows a % complete; the dashboard card shows "0 of 1 completed" (until the course is finished) |
 | P5 | Delete the child's profile | Their courses and quiz history are gone (Compass: `user_curricula`, `quiz_attempts`); your upload stays |
 
-## Milestone 4: avatar video (filled in when it starts)
+## Milestone 4: avatar video
 
-| ID | Scenario |
-|---|---|
-| V1 | Choose a library avatar |
-| V2 | Upload a custom avatar (consent required) |
-| V3 | A video lesson generates and plays |
+The server side is done and covered by API tests (`tests/api/test_videos.py`). The frontend
+screens come next, so V1–V3 can't be run in the browser yet. Until then, try them in Swagger
+with `VIDEO_PROVIDER=fake`.
+
+| ID | Steps | Expected |
+|---|---|---|
+| V1 | Personalize a material with **Video**, then pick a library avatar | `GET /heygen/video/{ucId}/status` goes `processing` → `completed` within ~5 s per lesson |
+| V2 | Upload a photo avatar, first without ticking consent, then with it | Without consent: "You must confirm consent". With it: the avatar appears under "Your avatars" |
+| V3 | Open a lesson of the video course | The video plays; a lesson with `#failvideo` shows a failed state with a retry |
 
 ---
 

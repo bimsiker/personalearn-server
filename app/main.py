@@ -3,12 +3,14 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app import db
-from app.api.routes import auth, classes, curriculum, files, health, parent, users
+from app.api.routes import auth, classes, curriculum, files, health, parent, users, videos
 from app.api.routes import learning as learning_routes
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
@@ -20,6 +22,8 @@ from app.services.ai import build_ai_provider
 from app.services.email import build_email_sender
 from app.services.jobs import JobRunner
 from app.services.storage import build_storage
+from app.services.video import build_video_provider
+from app.services.videos import VideoService
 
 logger = logging.getLogger("app")
 
@@ -42,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if await db.ping():
             logger.info("MongoDB reachable")
             await learning.recover_interrupted()
+            await app.state.videos.resume_all()
         else:
             logger.error("MongoDB is NOT reachable at startup; /health will report degraded")
         try:
@@ -64,6 +69,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.storage = build_storage(settings)
     app.state.ai = build_ai_provider(settings)
     app.state.jobs = JobRunner()
+    app.state.videos = VideoService(
+        build_video_provider(settings), settings, app.state.jobs, app.state.storage
+    )
 
     # Order matters: the last middleware added runs first. CORS is outermost so even
     # 500 responses from the logging middleware carry CORS headers.
@@ -88,6 +96,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(curriculum.router)
     app.include_router(learning_routes.router)
     app.include_router(files.router)
+    app.include_router(videos.router)
+    if settings.video_provider == "fake":
+        # The fake provider's sample lesson video.
+        static_dir = Path(__file__).parent / "static"
+        app.mount("/static", StaticFiles(directory=static_dir), name="static")
     return app
 
 

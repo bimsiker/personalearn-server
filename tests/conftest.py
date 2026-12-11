@@ -36,6 +36,9 @@ def _quiet_test_logging() -> None:
     configure_logging(Settings(_env_file=None, jwt_secret=TEST_JWT_SECRET, log_to_file=False))
 
 
+TEST_WEBHOOK_SECRET = "test-webhook-secret"
+
+
 def make_settings(**overrides) -> Settings:
     # _env_file=None: never read the developer's .env for app behaviour in tests.
     values = {
@@ -47,6 +50,9 @@ def make_settings(**overrides) -> Settings:
         "rate_limit_enabled": False,
         "verification_resend_cooldown_seconds": 60,
         "fake_ai_delay_seconds": 0,
+        "fake_video_delay_seconds": 0,
+        "video_poll_interval_seconds": 0.1,
+        "heygen_webhook_secret": TEST_WEBHOOK_SECRET,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)

@@ -69,6 +69,18 @@ class Settings(BaseSettings):
     # Seconds the fake AI "thinks" per step, so the generating state is visible locally.
     fake_ai_delay_seconds: float = Field(default=1.5, ge=0, le=60)
 
+    # --- Avatar video (HeyGen API v3) ---
+    heygen_api_key: SecretStr = SecretStr("")
+    heygen_webhook_secret: SecretStr = SecretStr("")
+    heygen_default_voice_id: str = ""  # used for custom (photo) avatars when none is chosen
+    heygen_resolution: Literal["720p", "1080p"] = "720p"
+    # VIDEO_PROVIDER=fake only: seconds until a fake lesson video is "ready".
+    fake_video_delay_seconds: float = Field(default=5, ge=0, le=600)
+    video_poll_interval_seconds: float = Field(default=15, ge=0.1, le=600)
+    video_poll_max_minutes: int = Field(default=45, ge=1, le=24 * 60)
+    max_video_script_chars: int = Field(default=3000, ge=200, le=20000)  # cost guard
+    max_avatar_photo_mb: int = Field(default=10, ge=1, le=32)
+
     @property
     def is_dev_like(self) -> bool:
         return self.app_env in ("development", "test")
@@ -92,6 +104,9 @@ class Settings(BaseSettings):
             logger.warning("JWT_SECRET is empty; using a temporary secret for this run.")
         elif len(secret) < MIN_JWT_SECRET_LENGTH:
             raise ValueError(f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} characters.")
+
+        if self.video_provider == "heygen" and not self.heygen_api_key.get_secret_value():
+            raise ValueError("HEYGEN_API_KEY must be set when VIDEO_PROVIDER=heygen.")
 
         if "*" in self.cors_origin_list:
             raise ValueError("CORS_ORIGINS must list explicit origins, not '*'.")

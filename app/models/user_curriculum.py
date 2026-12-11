@@ -48,9 +48,10 @@ class Preferences(BaseModel):
 
 
 class AvatarConfig(BaseModel):
-    avatar_id: str | None = None
+    avatar_id: str | None = None  # library look id, or a CustomAvatar id when is_custom_avatar
     voice_id: str | None = None
     is_custom_avatar: bool = False
+    name: str | None = None  # shown to the learner
 
 
 class PersonalizedMetadata(BaseModel):
@@ -88,6 +89,9 @@ class MicroLesson(BaseModel):
     video_status: VideoStatus | None = None
     video_thumbnail: str | None = None
     video_duration: float | None = None
+    video_error: str | None = None  # safe, learner-facing reason when the video failed
+    video_requested_at: datetime | None = None
+    video_checked_at: datetime | None = None  # last status check with the provider
 
 
 class CourseModule(BaseModel):

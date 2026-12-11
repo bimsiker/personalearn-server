@@ -124,6 +124,26 @@ With `EMAIL_BACKEND=console`, emails such as verification codes and reset links 
 else's child or for non-parents). Course-id routes (lessons, quizzes, progress) need no
 flag: the course belongs to the parent's account.
 
+**Avatar video (Milestone 4).** Courses with a video or mixed preference get one avatar
+video per lesson.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET    | `/heygen/avatars`               | `{library, custom}`: provider avatars (cached 1 h) and your own photo avatars |
+| GET    | `/heygen/voices`                | Voices you can pair with a photo avatar |
+| POST   | `/heygen/avatars`               | Multipart `name`, `photo` (PNG/JPEG, ≤ `MAX_AVATAR_PHOTO_MB`), `consent=true`, optional `voiceId`. Stores a consent record (who, when, IP, user agent). 400 `CONSENT_REQUIRED` without consent |
+| DELETE | `/heygen/avatars/{id}`          | Remove one of your photo avatars |
+| POST   | `/heygen/video/{ucId}`          | Body `{avatarId, voiceId?}`. Picks the course avatar and starts (or restarts) the lesson videos. 202 |
+| GET    | `/heygen/video/{ucId}/status`   | Course video status plus each lesson's `queued / processing / completed / failed` and URL |
+| POST   | `/webhooks/heygen`              | HeyGen callback. Checks the `signature` header (HMAC-SHA256 of the body with `HEYGEN_WEBHOOK_SECRET`), ignores repeats. 404 when no secret is set |
+
+Videos also finish without the webhook: a background job polls every
+`VIDEO_POLL_INTERVAL_SECONDS` for up to `VIDEO_POLL_MAX_MINUTES`, and unfinished renders
+resume when the server restarts. With `VIDEO_PROVIDER=fake` the library has six sample
+avatars and every video is a short sample clip served from `/static`, ready after
+`FAKE_VIDEO_DELAY_SECONDS`. Put `#failvideo` in a lesson's text (or the extra notes) to see a
+failed video. The real provider uses the HeyGen **v3** API (v1/v2 are retired).
+
 Every error response has the shape `{"code": "...", "message": "..."}`.
 
 Quiz answers are checked on the server. A question's correct answer and explanation are

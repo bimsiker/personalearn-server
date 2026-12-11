@@ -71,6 +71,7 @@ class AvatarConfigOut(CamelModel):
     avatar_id: str | None = None
     voice_id: str | None = None
     is_custom_avatar: bool = False
+    name: str | None = None
 
 
 class PersonalizedMetadataOut(CamelModel):
@@ -122,6 +123,7 @@ class MicroLessonOut(CamelModel):
     video_status: VideoStatus | None = None
     video_thumbnail: str | None = None
     video_duration: float | None = None
+    video_error: str | None = None
 
     @classmethod
     def build(cls, module: CourseModule, lesson: MicroLesson) -> "MicroLessonOut":
@@ -142,6 +144,7 @@ class MicroLessonOut(CamelModel):
             video_status=lesson.video_status,
             video_thumbnail=lesson.video_thumbnail,
             video_duration=lesson.video_duration,
+            video_error=lesson.video_error,
         )
 
 

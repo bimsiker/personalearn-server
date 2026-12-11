@@ -95,3 +95,7 @@ async def get_learner(
     user: User = Depends(get_current_user),
 ) -> learners.LearnerContext:
     return await learners.resolve(user, child_id)
+
+
+def get_videos(request: Request):
+    return request.app.state.videos

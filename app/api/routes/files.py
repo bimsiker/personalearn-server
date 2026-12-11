@@ -19,6 +19,9 @@ from app.services.documents import CONTENT_TYPES
 from app.services.storage import FileStorage, LocalFileStorage
 
 logger = logging.getLogger(__name__)
+# Avatar photos (Milestone 4) also use signed links; they display inline like PDFs.
+MEDIA_TYPES = {**CONTENT_TYPES, "png": "image/png", "jpeg": "image/jpeg"}
+INLINE_TYPES = {"pdf", "png", "jpeg"}
 router = APIRouter(prefix="/files", tags=["files"])
 
 
@@ -54,11 +57,11 @@ async def download(
     if not path.is_file():
         raise AppError(404, "NOT_FOUND", "That file no longer exists.")
 
-    file_type = payload.get("ft") if payload.get("ft") in CONTENT_TYPES else "pdf"
+    file_type = payload.get("ft") if payload.get("ft") in MEDIA_TYPES else "pdf"
     return FileResponse(
         path,
-        media_type=CONTENT_TYPES[file_type],
+        media_type=MEDIA_TYPES[file_type],
         filename=str(payload.get("fn") or "document"),
-        content_disposition_type="inline" if file_type == "pdf" else "attachment",
+        content_disposition_type="inline" if file_type in INLINE_TYPES else "attachment",
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )

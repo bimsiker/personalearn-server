@@ -7,6 +7,7 @@ mid-generation stays deleted.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from beanie import PydanticObjectId
@@ -95,6 +96,7 @@ async def enroll(
     settings: Settings,
     jobs: JobRunner,
     ai: AIProvider,
+    on_ready: Callable[[PydanticObjectId], Awaitable[None]] | None = None,
 ) -> UserCurriculum:
     """Create the learner's course and queue its generation. A failed course can be
     retried by enrolling again; any other existing course is a 409."""
@@ -152,7 +154,7 @@ async def enroll(
     course_id = course.id
     jobs.submit(
         f"generate-course:{course_id}",
-        lambda: run_generation(course_id, ai=ai, settings=settings),
+        lambda: run_generation(course_id, ai=ai, settings=settings, on_ready=on_ready),
     )
     return course
 
@@ -178,7 +180,11 @@ async def _fail(course_id: PydanticObjectId, message: str) -> None:
 
 
 async def run_generation(
-    course_id: PydanticObjectId, *, ai: AIProvider, settings: Settings
+    course_id: PydanticObjectId,
+    *,
+    ai: AIProvider,
+    settings: Settings,
+    on_ready: Callable[[PydanticObjectId], Awaitable[None]] | None = None,
 ) -> None:
     claimed = await _collection().update_one(
         {"_id": course_id, "generation_status": GenerationStatus.QUEUED.value},
@@ -278,6 +284,11 @@ async def run_generation(
             len(modules),
             lesson_count,
         )
+        if on_ready is not None:
+            try:
+                await on_ready(course_id)
+            except Exception:
+                logger.exception("After-generation hook failed course=%s", course_id)
     else:
         logger.info("Generation result discarded (course deleted meanwhile) course=%s", course_id)
 
