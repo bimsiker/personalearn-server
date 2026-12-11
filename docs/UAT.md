@@ -13,9 +13,20 @@ frontend** against this server. Record every run in the results log at the botto
 4. Keep MongoDB Compass open on the `personalearn` database to check the stored data.
 5. Work through the scenarios, mark each step Pass/Fail, and add a row to the log.
 
-**Until Milestone 1 Phase 6 (frontend wiring) is done**, the frontend still shows mock
-data. Run the same steps through Swagger (http://localhost:8000/docs) or the Postman
-collection instead and note "API only" in the log.
+### Automated rounds (Playwright)
+
+The frontend repo has an end-to-end suite that runs these scenarios in a real browser
+against a real server (`e2e/` in `personalearna-frontend`):
+
+```bash
+cd personalearna-frontend
+PYTHON=~/.venvs/personalearn-server/bin/python3 npm run e2e
+```
+
+It starts its own server (port 8001, database `personalearn_e2e`, which is dropped first)
+and Vite (port 5174), reads codes and reset links from the server's console output, and
+writes `e2e/.artifacts/results.json`. Record each automated round as "Playwright" below; a
+person should still spot-check the look and feel by hand.
 
 Useful test data: `postman/fixtures/sample-syllabus.pdf` (valid), any `.txt`/`.png`
 (wrong type), a file over 25 MB (too large), and a scanned PDF with no text layer.
@@ -120,4 +131,9 @@ Add one row per scenario per round. Result: Pass, Fail, or Partial (explain in n
 
 | Date | Tester | Build / branch | Mode | Scenario | Result | Notes |
 |---|---|---|---|---|---|---|
-| | | | Frontend / API only | S1 | | |
+| 2026-12-10 | Playwright | server `feat/quizzes-progress`, frontend `feat/e2e-uat` | Frontend (automated) | S1 | Pass | Resend cooldown shortened to 5 s in the e2e server |
+| 2026-12-10 | Playwright | same | Frontend (automated) | S2 | Pass | |
+| 2026-12-10 | Playwright | same | Frontend (automated) | S3 | Pass | Link expiry checked with `FILE_LINK_TTL_SECONDS=30`; headless Chromium downloads the PDF rather than showing it |
+| 2026-12-10 | Playwright | same | Frontend (automated) | S4 | Pass | All 4 media preferences, plus a forced failure (`#fail`) |
+| 2026-12-10 | Playwright | same | Frontend (automated) | S5 | Pass | Wrong answer → tutor hint → correct; lesson completed; progress > 0 % |
+| 2026-12-10 | Playwright | same | Frontend (automated) | S6 | Pass | Refresh on detail, overview and lesson pages; delete with confirm |

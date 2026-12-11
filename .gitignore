@@ -222,3 +222,6 @@ __marimo__/
 # PersonaLearn runtime output
 logs/
 uploads/
+
+# Playwright e2e runs (frontend repo) store uploads here
+uploads-e2e/
