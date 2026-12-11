@@ -332,3 +332,60 @@ async def test_status_endpoint_polls_as_fallback(api):
         {"$set": {"modules.$[].lessons.$[].video_checked_at": None}},
     )
     assert (await _status(api, token, ucid))["videoGenerationStatus"] == "completed"
+
+
+async def test_concurrent_renders_start_each_lesson_once(api):
+    from beanie import PydanticObjectId
+
+    token = await _token(api)
+    course = await _course(api, token)
+    videos = api.app.state.videos
+    calls = []
+    original = videos.provider.create_video
+
+    async def counting(**kwargs):
+        calls.append(kwargs["title"])
+        return await original(**kwargs)
+
+    videos.provider.create_video = counting
+    await UserCurriculum.find_one({"_id": ObjectId(course["_id"])}).update(
+        {
+            "$set": {
+                "avatar_config.avatar_id": "fake-ava",
+                "avatar_config.voice_id": "fake-voice-female",
+            }
+        }
+    )
+    oid = PydanticObjectId(course["_id"])
+    await asyncio.gather(videos.render(oid), videos.render(oid))
+    lessons = sum(len(m["lessons"]) for m in course["modules"])
+    assert len(calls) == lessons  # never two videos for one lesson
+    assert (await _status(api, token, course["_id"]))["videoGenerationStatus"] == "completed"
+
+
+async def test_lesson_stuck_while_starting_can_be_retried(api):
+    from datetime import timedelta
+
+    from app.core.clock import utcnow
+
+    token = await _token(api)
+    course = await _course(api, token)
+    await UserCurriculum.find_one({"_id": ObjectId(course["_id"])}).update(
+        {
+            "$set": {
+                "avatar_config.avatar_id": "fake-ava",
+                "avatar_config.voice_id": "fake-voice-female",
+                "modules.0.lessons.0.video_status": "pending",
+                "modules.0.lessons.0.video_requested_at": utcnow() - timedelta(hours=1),
+            }
+        }
+    )
+    status = await _status(api, token, course["_id"])
+    first = status["lessons"][0]
+    assert first["videoStatus"] == "failed" and "interrupted" in first["videoError"]
+    res = await api.client.post(
+        f"/heygen/video/{course['_id']}", headers=bearer(token), json={"avatarId": "fake-ava"}
+    )
+    assert res.status_code == 202
+    await api.app.state.jobs.wait_idle()
+    assert (await _status(api, token, course["_id"]))["videoGenerationStatus"] == "completed"

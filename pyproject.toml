@@ -17,6 +17,7 @@ dependencies = [
     "python-multipart>=0.0.18",
     "olefile>=0.47",
     "defusedxml>=0.7",
+    "arq>=0.26",          # JOB_BACKEND=redis: the job queue and worker
 ]
 
 [project.optional-dependencies]
@@ -26,6 +27,8 @@ dev = [
     "pytest-cov>=6.0",
     "httpx>=0.28",
     "ruff>=0.8",
+    "fakeredis>=2.26",    # the Redis job queue in tests
+    "pip-audit>=2.7",
 ]
 
 [build-system]

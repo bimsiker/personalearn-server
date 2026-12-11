@@ -8,6 +8,7 @@ Both rotate at 5 MB and keep 5 old files. Development emails (verification codes
 reset links) go to the console only, never to these files.
 """
 
+import json
 import logging
 import re
 import sys
@@ -58,6 +59,22 @@ class RedactingFormatter(logging.Formatter):
         return redact(super().format(record))
 
 
+class JsonFormatter(logging.Formatter):
+    """LOG_FORMAT=json: one JSON object per line, redacted like the text format."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            "time": self.formatTime(record, "%Y-%m-%dT%H:%M:%S") + f".{int(record.msecs):03d}",
+            "level": record.levelname,
+            "logger": record.name,
+            "request_id": getattr(record, "request_id", "-"),
+            "message": redact(record.getMessage()),
+        }
+        if record.exc_info:
+            entry["exception"] = redact(self.formatException(record.exc_info))
+        return json.dumps(entry, ensure_ascii=False)
+
+
 def _handler(handler: logging.Handler, level: int, formatter: logging.Formatter) -> logging.Handler:
     handler.setLevel(level)
     handler.setFormatter(formatter)
@@ -69,7 +86,9 @@ def _handler(handler: logging.Handler, level: int, formatter: logging.Formatter)
 def configure_logging(settings: Settings) -> None:
     """Idempotent: replaces only handlers this module installed (pytest's stay intact)."""
     level = getattr(logging, settings.log_level)
-    formatter = RedactingFormatter(LOG_FORMAT)
+    formatter: logging.Formatter = (
+        JsonFormatter() if settings.log_format == "json" else RedactingFormatter(LOG_FORMAT)
+    )
 
     root = logging.getLogger()
     for existing in list(root.handlers):

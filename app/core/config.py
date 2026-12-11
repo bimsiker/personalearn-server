@@ -39,14 +39,28 @@ class Settings(BaseSettings):
     verification_max_attempts: int = Field(default=5, ge=1)
     verification_resend_cooldown_seconds: int = Field(default=60, ge=0)
     password_reset_ttl_minutes: int = Field(default=30, ge=1)
+    # Testing only (Newman in CI): every verification code is this 6-digit value.
+    # Allowed only with APP_ENV=development/test and EMAIL_BACKEND=console.
+    test_verification_code: str = Field(default="", pattern=r"^(\d{6})?$")
 
     # --- Logging ---
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_dir: str = "logs"
     log_to_file: bool = True
+    # json: one JSON object per line, for log platforms (Render, Fly, Datadog...)
+    log_format: Literal["text", "json"] = "text"
 
     # --- Abuse protection ---
     rate_limit_enabled: bool = True
+    # Cost guards per account, over a rolling 24 hours (0 = no limit).
+    max_course_generations_per_day: int = Field(default=20, ge=0)
+    max_video_courses_per_day: int = Field(default=5, ge=0)
+
+    # --- Background jobs ---
+    # inprocess: asyncio tasks in the API. redis: ARQ worker (`arq app.worker.WorkerSettings`)
+    job_backend: Literal["inprocess", "redis"] = "inprocess"
+    redis_url: SecretStr = SecretStr("")
+    worker_max_jobs: int = Field(default=10, ge=1, le=100)
 
     # --- Uploads & files ---
     upload_dir: str = "uploads"  # used when STORAGE_BACKEND=local
@@ -107,6 +121,17 @@ class Settings(BaseSettings):
 
         if self.video_provider == "heygen" and not self.heygen_api_key.get_secret_value():
             raise ValueError("HEYGEN_API_KEY must be set when VIDEO_PROVIDER=heygen.")
+
+        if self.test_verification_code and not (
+            self.is_dev_like and self.email_backend == "console"
+        ):
+            raise ValueError(
+                "TEST_VERIFICATION_CODE is for local/CI testing only "
+                "(APP_ENV=development/test with EMAIL_BACKEND=console)."
+            )
+
+        if self.job_backend == "redis" and not self.redis_url.get_secret_value():
+            raise ValueError("REDIS_URL must be set when JOB_BACKEND=redis.")
 
         if "*" in self.cors_origin_list:
             raise ValueError("CORS_ORIGINS must list explicit origins, not '*'.")

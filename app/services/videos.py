@@ -28,7 +28,8 @@ from app.models.user_curriculum import (
     MicroLesson,
     UserCurriculum,
 )
-from app.services.jobs import JobRunner
+from app.services import quota
+from app.services.jobs import JobQueue
 from app.services.storage import FileStorage
 from app.services.video import (
     LibraryAvatar,
@@ -45,6 +46,9 @@ CACHE_SECONDS = 3600
 MAX_CUSTOM_AVATARS = 10
 URL_REFRESH_SECONDS = 6 * 3600  # provider download links expire; re-fetch older ones
 _ACTIVE = ("pending", "processing")
+# A lesson stuck "pending" with no video this long was cut off mid-start.
+STUCK_START_SECONDS = 600
+INTERRUPTED_VIDEO = "Making this video was interrupted. Please try again."
 _IMAGE_SIGNATURES = {
     b"\x89PNG\r\n\x1a\n": ("png", "image/png"),
     b"\xff\xd8\xff": ("jpeg", "image/jpeg"),
@@ -86,7 +90,7 @@ def summarize(course: UserCurriculum) -> tuple[str, int]:
 
 class VideoService:
     def __init__(
-        self, provider: VideoProvider, settings: Settings, jobs: JobRunner, storage: FileStorage
+        self, provider: VideoProvider, settings: Settings, jobs: JobQueue, storage: FileStorage
     ) -> None:
         self.provider = provider
         self.settings = settings
@@ -258,6 +262,7 @@ class VideoService:
             lesson.video_status in _ACTIVE for _, lesson in _lessons(course)
         ):
             raise AppError(409, "VIDEO_IN_PROGRESS", "Your videos are still being made.")
+        await quota.consume(user.id, quota.VIDEO_COURSE, self.settings.max_video_courses_per_day)
         changed = config.model_dump() != course.avatar_config.model_dump()
         update: dict[str, Any] = {"avatar_config": config.model_dump(), "updated_at": utcnow()}
         if changed:  # a new avatar re-renders every lesson
@@ -286,18 +291,24 @@ class VideoService:
             config.is_custom_avatar,
             changed,
         )
-        if course.generation_status == GenerationStatus.READY:
-            self.start(course.id)
-        return await UserCurriculum.get(course.id)
+        # Re-read: the text may have finished while the avatar was being saved, and the
+        # "course ready" hook may have missed the avatar. Starting twice is harmless
+        # (the job queue drops a duplicate render).
+        updated = await UserCurriculum.get(course.id)
+        if updated is not None and updated.generation_status == GenerationStatus.READY:
+            await self.start(course.id)
+        return updated
 
-    def start(self, course_id: PydanticObjectId) -> None:
-        self.jobs.submit(f"videos:{course_id}", lambda: self.render(course_id))
+    async def start(self, course_id: PydanticObjectId) -> None:
+        # A unique key per request: a retry must run even while an earlier render is still
+        # polling. Two renders can't double-start a lesson (see _claim_lesson).
+        await self.jobs.submit("render_videos", str(course_id), uuid.uuid4().hex[:12])
 
     async def on_course_ready(self, course_id: PydanticObjectId) -> None:
         """Called when a course's text is ready: start videos if an avatar was chosen."""
         course = await UserCurriculum.get(course_id)
         if course and course.preferences.wants_video and course.avatar_config.avatar_id:
-            self.start(course_id)
+            await self.start(course_id)
 
     async def resume_all(self) -> int:
         """At startup: keep polling videos that were rendering before a restart."""
@@ -305,7 +316,7 @@ class VideoService:
             "_id", {"modules.lessons.video_status": {"$in": list(_ACTIVE)}}
         )
         for course_id in ids:
-            self.jobs.submit(f"videos-poll:{course_id}", lambda c=course_id: self.poll(c))
+            await self.jobs.submit("poll_videos", str(course_id))
         if ids:
             logger.info("Resumed polling for %d course(s) with videos in progress", len(ids))
         return len(ids)
@@ -333,6 +344,39 @@ class VideoService:
             },
             array_filters=[{"m.module_number": module_number}, {"l.lesson_number": lesson_number}],
         )
+
+    async def _claim_lesson(
+        self, course_id: PydanticObjectId, module_number: int, lesson_number: int
+    ) -> bool:
+        """Atomically mark a lesson's video as starting; False if another render has it."""
+        free = {"$in": [None, "failed"]}
+        result = await _collection().update_one(
+            # The condition must be in the query: "$inc" alone would count as a change.
+            {
+                "_id": course_id,
+                "modules": {
+                    "$elemMatch": {
+                        "module_number": module_number,
+                        "lessons": {
+                            "$elemMatch": {"lesson_number": lesson_number, "video_status": free}
+                        },
+                    }
+                },
+            },
+            {
+                "$set": {
+                    "modules.$[m].lessons.$[l].video_status": "pending",
+                    "modules.$[m].lessons.$[l].video_error": None,
+                    "modules.$[m].lessons.$[l].video_requested_at": utcnow(),
+                },
+                "$inc": {"revision": 1},
+            },
+            array_filters=[
+                {"m.module_number": module_number},
+                {"l.lesson_number": lesson_number, "l.video_status": free},
+            ],
+        )
+        return result.modified_count == 1
 
     async def _recompute(self, course_id: PydanticObjectId) -> UserCurriculum | None:
         course = await UserCurriculum.get(course_id)
@@ -375,6 +419,8 @@ class VideoService:
         for module_number, lesson in _lessons(course):
             if lesson.video_status in ("completed", *_ACTIVE):
                 continue
+            if not await self._claim_lesson(course.id, module_number, lesson.lesson_number):
+                continue  # another render started it meanwhile
             fields: dict[str, Any]
             try:
                 if source is None:
@@ -435,6 +481,19 @@ class VideoService:
         now = utcnow()
         for module_number, lesson in _lessons(course):
             if not lesson.video_id:
+                # Claimed but never sent (the process stopped mid-start): let it be retried.
+                requested = lesson.video_requested_at
+                if (
+                    lesson.video_status == "pending"
+                    and requested is not None
+                    and (now - requested).total_seconds() > STUCK_START_SECONDS
+                ):
+                    await self._set_lesson(
+                        course.id,
+                        module_number,
+                        lesson.lesson_number,
+                        {"video_status": "failed", "video_error": INTERRUPTED_VIDEO},
+                    )
                 continue
             checked = lesson.video_checked_at
             age = (now - checked).total_seconds() if checked else None

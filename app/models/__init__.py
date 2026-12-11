@@ -8,6 +8,7 @@ from app.models.class_link import ClassLink
 from app.models.curriculum import Curriculum
 from app.models.quiz_attempt import QuizAttempt
 from app.models.refresh_session import RefreshSession
+from app.models.usage import UsageEvent
 from app.models.user import User
 from app.models.user_curriculum import UserCurriculum
 
@@ -21,6 +22,7 @@ DOCUMENT_MODELS: list[type[Document]] = [
     ClassLink,
     CustomAvatar,
     WebhookEvent,
+    UsageEvent,
 ]
 
 __all__ = [
@@ -32,6 +34,7 @@ __all__ = [
     "Curriculum",
     "QuizAttempt",
     "RefreshSession",
+    "UsageEvent",
     "User",
     "UserCurriculum",
 ]

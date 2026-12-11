@@ -58,7 +58,8 @@ async def find_user_by_email(email: str) -> User | None:
 
 
 def _new_verification_code(user: User, settings: Settings) -> str:
-    code = generate_numeric_code()
+    # TEST_VERIFICATION_CODE: unattended API runs (Newman in CI) only; refused in production.
+    code = settings.test_verification_code or generate_numeric_code()
     now = utcnow()
     user.verification = VerificationCode(
         code_hash=keyed_hash(code, _secret(settings)),

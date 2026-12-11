@@ -150,6 +150,16 @@ videos fail.
 | V2 | Upload a photo avatar, first without ticking consent, then with it | Without consent: "You must confirm consent". With it: the avatar appears under "Your avatars" |
 | V3 | Open a lesson of the video course | The video plays; a lesson with `#failvideo` shows a failed state with a retry |
 
+## Milestone 5: hardening
+
+| ID | Steps | Expected |
+|---|---|---|
+| H1 | Personalize more courses than `MAX_COURSE_GENERATIONS_PER_DAY` (set it to 2 to try) | The third shows "You've built 2 courses in the last 24 hours…"; another account is unaffected |
+| H2 | `JOB_BACKEND=redis` + `REDIS_URL`, run the API and `arq app.worker.WorkerSettings`; personalize a course, then restart the API while it builds | The course still finishes (the worker builds it); a worker restart mid-build marks it failed and **Try again** works |
+| H3 | `docker compose up --build`, then S1–S4 against http://localhost:8000 | Same results as without Docker |
+| H4 | `curl -i /health` | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`; plus `Strict-Transport-Security` in production |
+| H5 | Run the Postman collection unattended (see postman/README.md) | All requests pass with no manual code copying |
+
 ---
 
 ## Results log
@@ -172,3 +182,9 @@ Add one row per scenario per round. Result: Pass, Fail, or Partial (explain in n
 | 2026-12-11 | Playwright | same | Frontend (automated) | V2 | Pass | Consent enforced in the page and on the server (API test); delete from "Your avatars" |
 | 2026-12-11 | Playwright | same | Frontend (automated) | V3 | Pass | The sample clip loads from the server (`readyState > 0`); failed state and retry |
 | 2026-12-11 | Playwright | same | Frontend (automated) | V4 | Pass | Covered by S4 (Video and Mixed skip the avatar step) |
+| 2026-12-11 | Playwright | server `feat/hardening`, frontend `feat/hardening` | Frontend (automated) | S1–S6, T1–T4, P1–P4, V1–V4 | Pass | 12/12 after the job-queue refactor (in-process backend) |
+| 2026-12-11 | API tests | server `feat/hardening` | API | H1 | Pass | `test_daily_course_limit`, `test_daily_video_limit_and_unlimited` |
+| 2026-12-11 | API tests | same | API | H2 | Partial | Queue and worker tested with fakeredis; a live Redis run waits for the Upstash account |
+| 2026-12-11 | — | same | Docker | H3 | Not run | No Docker on the dev machine; CI builds and smoke-tests the image |
+| 2026-12-11 | API tests + Newman | same | API | H4 | Pass | Headers checked in tests and in the Postman health request |
+| 2026-12-11 | Newman | same | API | H5 | Pass | 86 requests, 146 assertions, no manual steps |

@@ -33,10 +33,30 @@ newman run postman/PersonaLearn.postman_collection.json \
   --env-var verificationCode=123456   # the code from the server terminal
 ```
 
-Sign-up needs a code from the server terminal, so a fully unattended run (CI) has to
-wait for Milestone 5, which adds a test-only way to read it.
+### Unattended (CI)
+
+Start the server with a fixed test code, then pass the same code to Newman. Nothing needs
+copying, and the whole collection runs on its own (this is what CI does):
+
+```bash
+APP_ENV=development EMAIL_BACKEND=console AI_PROVIDER=fake VIDEO_PROVIDER=fake \
+  RATE_LIMIT_ENABLED=false FAKE_VIDEO_DELAY_SECONDS=1 TEST_VERIFICATION_CODE=123456 \
+  python -m uvicorn app.main:app
+
+newman run postman/PersonaLearn.postman_collection.json \
+  -e postman/local.postman_environment.json --working-dir postman \
+  --env-var verificationCode=123456
+```
+
+`TEST_VERIFICATION_CODE` makes every verification code that value. The server refuses to
+start with it unless `APP_ENV` is development/test and `EMAIL_BACKEND=console`.
 
 ## Keeping it up to date
+
+Folders: 0 Health (also checks the security headers), 1 Auth, 2 Curriculum,
+3 Personalize & generate, 4 Quizzes & progress, 5 Teacher & Parent, 6 Avatar video
+(library, voices, photo avatar with and without consent, video course, polling to completion,
+webhook signature), 9 Clean up.
 
 When an endpoint is added or changed, add or update its request in the matching folder,
 including at least one negative case. Folder `9. Clean up` stays last.

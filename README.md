@@ -63,6 +63,28 @@ python -m uvicorn app.main:app --reload
 With `EMAIL_BACKEND=console`, emails such as verification codes and reset links are
 **printed in the server terminal** instead of being sent.
 
+### Background jobs (course generation, videos)
+
+By default (`JOB_BACKEND=inprocess`) jobs run inside the API process: nothing else to start.
+In production use Redis and a separate worker, so jobs survive restarts and deploys:
+
+```bash
+# .env: JOB_BACKEND=redis and REDIS_URL=redis://... (Upstash: rediss://default:<password>@<host>:6379)
+python -m uvicorn app.main:app          # the API queues jobs
+arq app.worker.WorkerSettings           # the worker runs them (one worker)
+```
+
+Jobs are deduplicated by name and id, so a double-click never builds a course twice. When
+the worker starts it marks generations cut off by a crash as failed (the learner presses
+**Try again**) and resumes polling for videos still being made.
+
+### Run everything with Docker
+
+```bash
+cp .env.example .env        # set JWT_SECRET (any 64 random characters)
+docker compose up --build   # MongoDB, Redis, the API on :8000 and the worker
+```
+
 ## Try it in Swagger
 
 1. Start the server, then open http://localhost:8000 (it redirects to `/docs`).
@@ -131,7 +153,7 @@ video per lesson.
 |---|---|---|
 | GET    | `/heygen/avatars`               | `{library, custom}`: provider avatars (cached 1 h) and your own photo avatars |
 | GET    | `/heygen/voices`                | Voices you can pair with a photo avatar |
-| POST   | `/heygen/avatars`               | Multipart `name`, `photo` (PNG/JPEG, ≤ `MAX_AVATAR_PHOTO_MB`), `consent=true`, optional `voiceId`. Stores a consent record (who, when, IP, user agent). 400 `CONSENT_REQUIRED` without consent |
+| POST   | `/heygen/avatars`               | Multipart `name`, `photo` (PNG/JPEG, ≤ `MAX_AVATAR_PHOTO_MB`), `consent=true`, optional `voiceId`. Stores a consent record (who, when, IP, user agent). 422 `CONSENT_REQUIRED` without consent |
 | DELETE | `/heygen/avatars/{id}`          | Remove one of your photo avatars |
 | POST   | `/heygen/video/{ucId}`          | Body `{avatarId, voiceId?}`. Picks the course avatar and starts (or restarts) the lesson videos. 202 |
 | GET    | `/heygen/video/{ucId}/status`   | Course video status plus each lesson's `queued / processing / completed / failed` and URL |
@@ -168,6 +190,9 @@ header), its status and its duration, plus the user ID when the request is logge
 - `logs/app.log`: everything (requests, sign-ups, logins, warnings, errors)
 - `logs/errors.log`: warnings and errors only. Start here when something goes wrong.
 
+`LOG_FORMAT=json` writes one JSON object per line (time, level, logger, request_id,
+message, exception) for log platforms; the Docker image uses it with `LOG_TO_FILE=false`.
+
 Levels: `INFO` = success, `WARNING` = rejected request (bad password, bad code,
 rate limit, 4xx), `ERROR` = server failure (5xx, with full traceback). Files rotate at 5 MB
 (5 kept). Passwords, codes, tokens and database credentials are never written to the logs.
@@ -197,8 +222,18 @@ database is reachable, those tests are skipped.
   every device.
 - Login, forgot-password and resend never reveal whether an email is registered.
 - The `admin` role can't be chosen at signup.
-- Auth endpoints, uploads and course generation are rate-limited per IP (in-memory for
-  now; Redis later).
+- Auth endpoints, uploads and course generation are rate-limited per IP (in memory, so per
+  API instance: run one instance, or put a shared limiter in front).
+- Daily cost limits per account (rolling 24 h): `MAX_COURSE_GENERATIONS_PER_DAY` (default 20,
+  retries count) and `MAX_VIDEO_COURSES_PER_DAY` (default 5). Over the limit: 429
+  `DAILY_LIMIT` with `Retry-After`. Children count toward their parent's account.
+- Security headers on every response: `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a strict
+  `Content-Security-Policy` (looser on `/docs`, none on file downloads so PDFs open), and
+  `Strict-Transport-Security` when `APP_ENV=production`.
+- `TEST_VERIFICATION_CODE` (CI only) is refused unless `APP_ENV` is development/test and
+  `EMAIL_BACKEND=console`.
+- CI runs `pip-audit` on every pull request.
 - Uploaded text is treated as untrusted. Every AI response is validated (4 options, answer
   index in range, size limits from config) and retried once before the course is marked
   failed; learners only ever see a safe failure message.
@@ -211,3 +246,40 @@ database is reachable, those tests are skipped.
   (no AGPL). Scanned, image-only files upload fine but report `hasText: false`.
 - `tests/fixtures/` holds a few small Word-made documents, since genuine `.doc` files can't
   be created in pure Python.
+
+## Deploy
+
+The same Docker image runs the API and the worker. Any container host works (Render, Fly.io,
+Railway, a VM); the steps below use Render as the example.
+
+**You need:** a MongoDB Atlas cluster (M10+ for production, or M0 to try it), a Redis
+database (Upstash free tier is enough), and the provider accounts (Gemini, Cloudinary,
+Resend, HeyGen).
+
+1. **Web service** (the API): Docker, this repository. Health check path `/health`.
+   Render sets `PORT` itself.
+2. **Background worker**: same repository and Dockerfile, start command
+   `arq app.worker.WorkerSettings`. One instance.
+3. **Environment** (both services; mark secrets as secret):
+
+   | Variable | Value |
+   |---|---|
+   | `APP_ENV` | `production` |
+   | `JWT_SECRET` | 64 random characters, e.g. `openssl rand -hex 32` |
+   | `MONGO_URI`, `MONGO_DB_NAME` | Atlas connection string; `personalearn` |
+   | `CORS_ORIGINS`, `FRONTEND_URL` | the frontend's https address |
+   | `JOB_BACKEND`, `REDIS_URL` | `redis`; the Upstash `rediss://` URL |
+   | `STORAGE_BACKEND` + `CLOUDINARY_*` | `cloudinary` and its keys |
+   | `AI_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL` | `gemini` and its key |
+   | `EMAIL_BACKEND`, `RESEND_API_KEY`, `EMAIL_FROM` | `resend`, key, an address on a verified domain |
+   | `VIDEO_PROVIDER`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET` | `heygen` and its keys |
+
+4. **Atlas network access**: allow the host's outbound IPs (or 0.0.0.0/0 with a strong
+   password while trying it out).
+5. **HeyGen webhook**: add an endpoint `https://<api>/webhooks/heygen` for
+   `avatar_video.success` and `avatar_video.fail`, and put its secret in
+   `HEYGEN_WEBHOOK_SECRET`. Videos still finish by polling if the webhook is missing.
+6. **Frontend**: build with `VITE_API_URL=https://<api>` and host the `dist/` folder on any
+   static host (Render static site, Netlify, Vercel). Add its address to `CORS_ORIGINS`.
+7. **Check**: `GET /health` says `"database": "ok"`; run the Postman collection against
+   the deployed URL (a test account), then the frontend UAT.

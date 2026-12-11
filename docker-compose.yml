@@ -1,0 +1,50 @@
+# Local stack: MongoDB, Redis, the API and the background worker.
+#   cp .env.example .env   # then set JWT_SECRET (and real provider keys if you have them)
+#   docker compose up --build
+# API: http://localhost:8000/docs
+services:
+  mongo:
+    image: mongo:7
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping: 1})"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment: &stack
+      APP_ENV: development
+      MONGO_URI: mongodb://mongo:27017
+      JOB_BACKEND: redis
+      REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: text
+      UPLOAD_DIR: /app/uploads
+    volumes: [uploads:/app/uploads]
+    ports: ["8000:8000"]
+    depends_on:
+      mongo: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  worker:
+    build: .
+    command: ["arq", "app.worker.WorkerSettings"]
+    env_file: .env
+    environment: *stack
+    volumes: [uploads:/app/uploads]
+    healthcheck: {disable: true}
+    depends_on:
+      mongo: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+volumes:
+  mongo-data:
+  uploads:

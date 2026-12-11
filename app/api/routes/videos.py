@@ -219,10 +219,8 @@ async def heygen_webhook(
         found = await videos.apply(video_id, VideoState(status="completed", url=data["url"]))
         # Fetch thumbnail and duration in the background (answer HeyGen within 5 s).
         if found:
-            videos.jobs.submit(
-                f"video-detail:{video_id}", lambda: videos.apply_from_provider(video_id)
-            )
+            await videos.jobs.submit("video_detail", video_id)
     else:
-        videos.jobs.submit(f"video-detail:{video_id}", lambda: videos.apply_from_provider(video_id))
+        await videos.jobs.submit("video_detail", video_id)
     logger.info("HeyGen webhook handled type=%s video=%s", event_type, video_id)
     return {"status": "ok"}

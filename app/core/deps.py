@@ -13,7 +13,7 @@ from app.models.user import Role, User
 from app.services import learners
 from app.services.ai import AIProvider
 from app.services.email import EmailSender
-from app.services.jobs import JobRunner
+from app.services.jobs import JobQueue
 from app.services.storage import FileStorage
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ def get_storage(request: Request) -> FileStorage:
     return request.app.state.storage
 
 
-def get_jobs(request: Request) -> JobRunner:
+def get_jobs(request: Request) -> JobQueue:
     return request.app.state.jobs
 
 

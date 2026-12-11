@@ -71,3 +71,37 @@ def add_request_logging(app: FastAPI) -> None:
             return response
         finally:
             request_id_var.reset(token)
+
+
+# Swagger UI and ReDoc load scripts and styles from a CDN, so they get a looser policy.
+_DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+# Files the browser shows directly (PDFs, the sample video): no CSP, which can block
+# the built-in PDF viewer. They still get nosniff and the other headers.
+_FILE_PATHS = ("/download", "/static/")
+_API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+_DOCS_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; frame-ancestors 'none'"
+)
+
+
+def add_security_headers(app: FastAPI, *, hsts: bool) -> None:
+    """Standard hardening headers on every response (the API serves JSON, not pages)."""
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "no-referrer")
+        headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        path = request.url.path
+        if not path.startswith(_FILE_PATHS):
+            docs = path.startswith(_DOCS_PATHS)
+            headers.setdefault("Content-Security-Policy", _DOCS_CSP if docs else _API_CSP)
+        if hsts:
+            headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+        return response

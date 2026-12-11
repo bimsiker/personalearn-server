@@ -7,7 +7,6 @@ from app.core.deps import (
     get_jobs,
     get_learner,
     get_settings_dep,
-    get_videos,
 )
 from app.core.rate_limit import rate_limit
 from app.models.user import User
@@ -30,7 +29,7 @@ from app.services import curriculum as curriculum_service
 from app.services import learning as service
 from app.services import progress, quizzes
 from app.services.ai import AIProvider
-from app.services.jobs import JobRunner
+from app.services.jobs import JobQueue
 from app.services.learners import LearnerContext
 
 router = APIRouter(tags=["learning"])
@@ -54,9 +53,7 @@ async def enroll(
     body: PreferencesIn,
     ctx: LearnerContext = Depends(get_learner),
     settings: Settings = Depends(get_settings_dep),
-    jobs: JobRunner = Depends(get_jobs),
-    ai: AIProvider = Depends(get_ai_provider),
-    videos=Depends(get_videos),
+    jobs: JobQueue = Depends(get_jobs),
 ) -> UserCurriculumOut:
     curriculum = await curriculum_service.get_accessible_curriculum(curriculum_id, ctx)
     course = await service.enroll(
@@ -65,8 +62,6 @@ async def enroll(
         body.to_model(),
         settings=settings,
         jobs=jobs,
-        ai=ai,
-        on_ready=videos.on_course_ready,
     )
     return UserCurriculumOut.from_doc(course)
 

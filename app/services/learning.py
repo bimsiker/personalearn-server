@@ -29,10 +29,11 @@ from app.models.user_curriculum import (
     Quiz,
     UserCurriculum,
 )
+from app.services import quota
 from app.services.ai import AIProvider
 from app.services.ai.agents import GenerationError, generate_lessons, generate_outline
 from app.services.ai.schemas import LessonsRequest, Limits, OutlineRequest
-from app.services.jobs import JobRunner
+from app.services.jobs import JobQueue
 from app.services.learners import LearnerContext
 
 logger = logging.getLogger(__name__)
@@ -94,9 +95,7 @@ async def enroll(
     prefs: Preferences,
     *,
     settings: Settings,
-    jobs: JobRunner,
-    ai: AIProvider,
-    on_ready: Callable[[PydanticObjectId], Awaitable[None]] | None = None,
+    jobs: JobQueue,
 ) -> UserCurriculum:
     """Create the learner's course and queue its generation. A failed course can be
     retried by enrolling again; any other existing course is a 409."""
@@ -114,9 +113,11 @@ async def enroll(
     existing = await UserCurriculum.find_one(
         {"curriculum_id": curriculum.id, "learner.type": learner.type, "learner.id": learner.id}
     )
+    if existing is not None and existing.generation_status != GenerationStatus.FAILED:
+        raise already
+    # Every build (a retry too) calls the AI, so each one counts.
+    await quota.consume(user.id, quota.COURSE_GENERATION, settings.max_course_generations_per_day)
     if existing is not None:
-        if existing.generation_status != GenerationStatus.FAILED:
-            raise already
         now = utcnow()
         result = await _collection().update_one(
             {"_id": existing.id, "generation_status": GenerationStatus.FAILED.value},
@@ -151,11 +152,9 @@ async def enroll(
             prefs.media_preference,
         )
 
-    course_id = course.id
-    jobs.submit(
-        f"generate-course:{course_id}",
-        lambda: run_generation(course_id, ai=ai, settings=settings, on_ready=on_ready),
-    )
+    # The enroll time makes each attempt a distinct job, so a quick retry is never dropped
+    # as a duplicate of the attempt that just failed.
+    await jobs.submit("generate_course", str(course.id), course.enrolled_at.isoformat())
     return course
 
 
