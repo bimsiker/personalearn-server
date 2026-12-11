@@ -141,7 +141,7 @@ Videos also finish without the webhook: a background job polls every
 `VIDEO_POLL_INTERVAL_SECONDS` for up to `VIDEO_POLL_MAX_MINUTES`, and unfinished renders
 resume when the server restarts. With `VIDEO_PROVIDER=fake` the library has six sample
 avatars and every video is a short sample clip served from `/static`, ready after
-`FAKE_VIDEO_DELAY_SECONDS`. Put `#failvideo` in a lesson's text (or the extra notes) to see a
+`FAKE_VIDEO_DELAY_SECONDS`. Put `#failvideo` in the material's title to see a
 failed video. The real provider uses the HeyGen **v3** API (v1/v2 are retired).
 
 Every error response has the shape `{"code": "...", "message": "..."}`.
